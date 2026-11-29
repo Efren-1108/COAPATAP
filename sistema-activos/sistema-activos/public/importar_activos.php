@@ -3528,7 +3528,7 @@ require_once __DIR__ . '/../includes/header.php';
         =================================== -->
 
         <h3>
-            2. Importar activos a PostgreSQL
+            2. Importar activos
         </h3>
 
         <?php
@@ -3608,7 +3608,7 @@ require_once __DIR__ . '/../includes/header.php';
                 >
                     📦 Importar
                     <?= count($bienesAptosVista) ?>
-                    activos válidos a PostgreSQL
+                    activos válidos
                 </button>
 
             </form>

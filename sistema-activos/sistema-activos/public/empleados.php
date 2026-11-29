@@ -77,10 +77,9 @@ require_once __DIR__ . '/../includes/header.php';
                 <input type="hidden" name="id" value="">
                 <div class="form-grid">
                     <div class="form-group">
-                        <label for="numeroNominaEmpleado">Número de Nómina (opcional)</label>
+                        <label for="numeroNominaEmpleado">Número de Nómina</label>
                         <input type="number" id="numeroNominaEmpleado" name="numero_nomina"
-                               class="form-control" min="1" max="2147483647" step="1"
-                               placeholder="Vacío si todavía no tiene nómina">
+                               class="form-control" min="1" max="2147483647" step="1">
                         <span class="form-text">Deja el campo vacío si aún no tiene nómina.
                             Podrás asignársela más adelante; sus activos seguirán asociados a su ID.</span>
                     </div>

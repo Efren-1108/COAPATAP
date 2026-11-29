@@ -17,7 +17,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 <!-- ============ BUSCADOR ÚNICO POR NÓMINA O NOMBRE ============ -->
 <section class="card search-card" id="buscadorResguardos" style="margin-bottom: 1.5rem; margin-top: 1rem;">
-    <h2>Búsqueda de empleados y activos</h2>
+    <h2>Búsqueda de empleados</h2>
     <form id="searchForm" class="search-form" autocomplete="off" role="search">
         <input type="search" id="busquedaEmpleadoGeneral" name="busqueda"
                maxlength="100" placeholder="Ej. 572 o Esteban Díaz"
