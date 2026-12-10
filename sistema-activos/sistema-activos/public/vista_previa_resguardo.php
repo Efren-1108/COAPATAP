@@ -591,36 +591,9 @@ foreach ($imagenesResguardo as $tipo => $url) {
 // Mantener la paginación original de ocho bienes SOLO para Excel.
 $paginasExcel = array_chunk($bienes, 8);
 
-// La impresión requiere espacio para la leyenda, las tres firmas y el logo.
-// Se limita la cantidad de bienes y se reduce cuando las celdas tienen texto largo.
-$paginas = [];
-$paginaActual = [];
-$ocupacion = 0;
-foreach ($bienes as $bien) {
-    $campos = [
-        (string)($bien['descripcion'] ?? ''),
-        (string)($bien['observaciones'] ?? ''),
-        (string)($bien['modelo'] ?? ''),
-        (string)($bien['serie'] ?? ''),
-    ];
-    $lineas = 1;
-    foreach ($campos as $pos => $valor) {
-        $ancho = $pos === 0 ? 34 : ($pos === 1 ? 22 : 18);
-        $lineas = max($lineas, (int)ceil(mb_strlen($valor, 'UTF-8') / $ancho));
-    }
-    // Filas extensas consumen más del presupuesto de la hoja.
-    $peso = max(1, (int)ceil($lineas / 2));
-    if ($paginaActual && (count($paginaActual) >= 6 || $ocupacion + $peso > 7)) {
-        $paginas[] = $paginaActual;
-        $paginaActual = [];
-        $ocupacion = 0;
-    }
-    $paginaActual[] = $bien;
-    $ocupacion += $peso;
-}
-if ($paginaActual) {
-    $paginas[] = $paginaActual;
-}
+// Distribución inicial; el navegador ajusta las hojas según la altura real.
+// Se conserva una vista de respaldo si JavaScript no está disponible.
+$paginas = array_chunk($bienes, 8);
 $totalPaginas = count($paginas);
 
 $totalCosto = array_sum(
@@ -744,11 +717,11 @@ if (($_GET['exportar'] ?? '') === 'excel') {
         $filas[$r] = '<row r="' . $r . '" ht="' . $alto . '" customHeight="1">' . implode('', $porCol) . '</row>';
         $alturas[$r] = $alto;
     };
-    // Número de renglones que ocupa un texto en una celda (para la altura de fila).
+    // Calcular líneas también para modelos largos sin espacios.
     $lineas = static function (string $txt, float $ancho): int {
         $txt = trim($txt);
         if ($txt === '') { return 1; }
-        $porLinea = max(1, (int)floor($ancho * 1.25));
+        $porLinea = max(4, (int)floor($ancho * 0.80));
         $n = 0;
         foreach (preg_split('/\R/u', $txt) as $parte) {
             $n += max(1, (int)ceil(mb_strlen($parte, 'UTF-8') / $porLinea));
@@ -927,7 +900,7 @@ if (($_GET['exportar'] ?? '') === 'excel') {
                 $c += $rango($r, $i + 2, $i + 2, $v, $est, $esNum);
                 if (!$esNum) { $maxLin = max($maxLin, $lineas((string)$v, $anchoCol($i + 2) - 1)); }
             }
-            $fila($r, $c, max(24.0, $maxLin * 11.0 + 6));
+            $fila($r, $c, max(26.0, $maxLin * 14.0 + 8));
             $r++;
         }
 
@@ -1554,16 +1527,14 @@ require_once __DIR__ . '/../includes/header.php';
 
             <div class="imp-acciones">
 
-                <span>
-                    Vista previa:
-                    <?= $totalPaginas ?> página(s),
-                    8 bienes máximo por página.
+                <span id="impResumenPaginas" aria-live="polite">
+                    Vista previa: <?= $totalPaginas ?> página(s).
                 </span>
 
                 <button
                     type="button"
                     class="imp-btn imp-btn-primario"
-                    onclick="window.print()"
+                    onclick="if (window.repaginacionResguardo) window.repaginacionResguardo(); window.print()"
                 >
                     🖨️ Imprimir / Guardar como PDF
                 </button>
@@ -1591,7 +1562,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 <?php if ($empleado && $bienes): ?>
 
-<section class="imp-documentos">
+<section class="imp-documentos" id="impDocumentos">
 
     <?php foreach (
         $paginas as $indice => $paginaBienes
@@ -1710,7 +1681,7 @@ require_once __DIR__ . '/../includes/header.php';
                     RESGUARDO TOTAL DE BIENES
                 </strong>
 
-                <span>
+                <span data-resguardo-pagina>
                     Página <?= $indice + 1 ?>
                     de <?= $totalPaginas ?>
                 </span>
@@ -2042,6 +2013,86 @@ require_once __DIR__ . '/../includes/header.php';
 </section>
 
 <?php endif; ?>
+
+<script>
+// Paginación por altura real: utiliza las mismas dimensiones en pantalla e impresión.
+(function () {
+    const documentos = document.getElementById('impDocumentos');
+    if (!documentos) return;
+    const resumen = document.getElementById('impResumenPaginas');
+    let pendiente = 0;
+
+    function repaginar() {
+        if (pendiente) { cancelAnimationFrame(pendiente); pendiente = 0; }
+        const original = documentos.querySelector('.resguardo-hoja');
+        if (!original || !original.getBoundingClientRect().width) return;
+        const filas = Array.from(documentos.querySelectorAll('.imp-tabla tbody > tr'));
+        if (!filas.length) return;
+
+        // La plantilla conserva los firmantes vigentes y los elementos institucionales.
+        const plantilla = original.cloneNode(true);
+        plantilla.classList.remove('resguardo-hoja--extensa');
+        plantilla.querySelector('tbody').replaceChildren();
+        const hojas = [];
+        let hoja, cuerpo;
+        let extensas = 0;
+        documentos.replaceChildren();
+
+        function nuevaHoja() {
+            hoja = plantilla.cloneNode(true);
+            cuerpo = hoja.querySelector('tbody');
+            documentos.appendChild(hoja);
+            hojas.push(hoja);
+        }
+
+        function cabe() {
+            const pie = hoja.querySelector('.imp-pie').getBoundingClientRect();
+            const logo = hoja.querySelector('.resguardo-imagen-inferior');
+            const borde = hoja.getBoundingClientRect();
+            const padding = parseFloat(getComputedStyle(hoja).paddingBottom) || 0;
+            // 3 mm de margen de seguridad para redondeos del motor de impresión.
+            const limite = Math.min(borde.bottom - padding,
+                logo ? logo.getBoundingClientRect().top : Infinity) - 3 * 96 / 25.4;
+            return pie.bottom <= limite;
+        }
+
+        nuevaHoja();
+        for (const fila of filas) {
+            if (hoja.classList.contains('resguardo-hoja--extensa')) nuevaHoja();
+            cuerpo.appendChild(fila);
+            if (!cabe() && cuerpo.rows.length > 1) {
+                fila.remove();
+                nuevaHoja();
+                cuerpo.appendChild(fila);
+            }
+            // Un registro excepcionalmente largo no se recorta ni se descarta.
+            if (!cabe()) {
+                hoja.classList.add('resguardo-hoja--extensa');
+                extensas++;
+            }
+        }
+        hojas.forEach(function (pagina, i) {
+            pagina.querySelector('[data-resguardo-pagina]').textContent =
+                'Página ' + (i + 1) + ' de ' + hojas.length;
+            pagina.querySelector('.resguardo-marca-pagina').textContent = i + 1;
+        });
+        if (resumen) {
+            resumen.textContent = 'Vista previa: ' + hojas.length + ' página(s).' +
+                (extensas ? ' Hay registros muy extensos que podrían continuar en otra hoja al imprimir.' : '');
+        }
+    }
+
+    function programar() {
+        if (!pendiente) pendiente = requestAnimationFrame(repaginar);
+    }
+    window.repaginacionResguardo = repaginar;
+    window.programarPaginacionResguardo = programar;
+    window.addEventListener('beforeprint', repaginar);
+    window.addEventListener('load', programar);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(programar);
+    programar();
+})();
+</script>
 
 <!-- ========================================
      13. FILTRAR ADSCRIPCIÓN, ÁREA Y EMPLEADO
@@ -2431,6 +2482,9 @@ require_once __DIR__ . '/../includes/header.php';
             elemento.textContent =
                 autoriza || '\u00A0';
         });
+        if (window.programarPaginacionResguardo) {
+            window.programarPaginacionResguardo();
+        }
     }
 
     // ======================================
